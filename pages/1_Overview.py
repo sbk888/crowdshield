@@ -1,0 +1,109 @@
+"""CrowdShield AI — Page 1: Overview"""
+from __future__ import annotations
+import sys
+from pathlib import Path
+import streamlit as st
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from shared_ui import inject_css
+from backend import load_timeline
+
+st.set_page_config(page_title="Overview · CrowdShield AI", page_icon="📊", layout="wide")
+inject_css()
+
+data = load_timeline()
+
+st.markdown('<div class="cs-hero"><h1>📊 Overview</h1><p>System dashboard — latest analysis summary and quick actions</p></div>', unsafe_allow_html=True)
+
+if data is None:
+    st.warning("No analysis data found. Run **Video Analysis** first.")
+    st.markdown('<div class="cs-card"><strong>Getting started</strong><p style="margin-top:.5rem;">1. Go to <strong>Video Analysis</strong> in the sidebar<br>2. Upload a crowd video<br>3. Click <strong>Analyze Video</strong><br>4. Return here to view the dashboard</p></div>', unsafe_allow_html=True)
+    st.stop()
+
+# ── Status banner ────────────────────────────────────────────
+max_p      = data.get("maximum_people", 0)
+thresholds = data.get("thresholds", {"moderate": 6, "high": 10})
+mod_t      = thresholds.get("moderate", 6)
+high_t     = thresholds.get("high", 10)
+
+if max_p >= high_t:
+    status, css = "HIGH CROWD DETECTED", "cs-status-high"
+elif max_p >= mod_t:
+    status, css = "MODERATE CROWD LEVEL", "cs-status-moderate"
+else:
+    status, css = "SAFE CROWD LEVEL", "cs-status-safe"
+
+st.markdown(f'<div class="{css}">Overall Safety Status — {status}</div>', unsafe_allow_html=True)
+
+# ── Metrics ──────────────────────────────────────────────────
+c1,c2,c3,c4,c5,c6 = st.columns(6)
+c1.metric("Max People",     data.get("maximum_people", 0))
+c2.metric("Avg People",     f'{data.get("average_people", 0):.1f}')
+c3.metric("Min People",     data.get("minimum_people", 0))
+c4.metric("HIGH Events",    data.get("high_events", 0))
+c5.metric("HIGH Duration",  f'{data.get("high_duration", 0):.1f}s')
+c6.metric("Video Duration", f'{data.get("duration", 0):.1f}s')
+
+st.divider()
+
+left, right = st.columns([1.6, 1], gap="large")
+
+with left:
+    st.markdown("## People Count Over Time")
+    timeline = data.get("timeline", [])
+    if timeline:
+        import pandas as pd
+        df = pd.DataFrame(timeline)
+        st.line_chart(df.set_index("time")["people"], use_container_width=True, height=220)
+    else:
+        st.info("No timeline data.")
+
+    st.markdown("## Crowd Level Distribution")
+    if timeline:
+        from collections import Counter
+        counts = Counter(e["level"] for e in timeline)
+        total  = sum(counts.values())
+        cols   = st.columns(3)
+        for col, (lv, color, bg) in zip(cols, [
+            ("SAFE",     "#34d399", "rgba(16,185,129,.08)"),
+            ("MODERATE", "#fbbf24", "rgba(245,158,11,.08)"),
+            ("HIGH",     "#fb7185", "rgba(244,63,94,.08)"),
+        ]):
+            n   = counts.get(lv, 0)
+            pct = 100 * n / total if total else 0
+            col.markdown(f"""
+            <div style="background:{bg};border:1px solid {color}33;border-top:3px solid {color};
+                        border-radius:12px;padding:1rem;text-align:center;">
+              <div style="color:{color};font-size:1.6rem;font-weight:800;">{pct:.1f}%</div>
+              <div style="color:#64748b;font-size:.75rem;margin-top:4px;">{lv} · {n} frames</div>
+            </div>""", unsafe_allow_html=True)
+
+with right:
+    st.markdown("## Recent Alerts")
+    alerts = data.get("alerts", [])
+    if alerts:
+        for a in reversed(alerts[-5:]):
+            s = f"{int(a['start_time']//60):02d}:{a['start_time']%60:05.2f}"
+            e = f"{int(a['end_time']//60):02d}:{a['end_time']%60:05.2f}"
+            st.markdown(f"""
+            <div class="cs-alert">
+              <strong style="color:#fb7185;">Alert #{a['event_number']} — HIGH Crowd</strong><br>
+              <span style="color:#64748b;font-size:.82rem;">{s} → {e} · {a['duration']:.1f}s · Peak: {a['peak_people']} people</span>
+            </div>""", unsafe_allow_html=True)
+    else:
+        st.markdown('<div class="cs-card"><strong style="color:#34d399;">No HIGH crowd alerts recorded</strong><p style="margin:.3rem 0 0;">Crowd remained within safe or moderate range.</p></div>', unsafe_allow_html=True)
+
+    st.markdown("## Quick Actions")
+    if st.button("▶ Analyze New Video",   use_container_width=True): st.switch_page("pages/2_Video_Analysis.py")
+    if st.button("📈 View Analytics",     use_container_width=True): st.switch_page("pages/4_Crowd_Analytics.py")
+    if st.button("🔔 View Alerts",        use_container_width=True): st.switch_page("pages/5_Alerts.py")
+    if st.button("📄 Download Report",    use_container_width=True): st.switch_page("pages/6_Reports.py")
+
+    st.markdown("## Video Info")
+    st.markdown(f"""
+    <div class="cs-card">
+      <strong>{data.get('video','crowd.mp4')}</strong><br>
+      <span style="color:#64748b;font-size:.82rem;">
+        {data.get('frames_processed',0)} frames · {data.get('fps',25):.1f} fps · {data.get('duration',0):.2f}s
+      </span>
+    </div>""", unsafe_allow_html=True)
